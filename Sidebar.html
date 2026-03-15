@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Doc Editor</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0c0e11; --bg2:#11141a; --bg3:#181c23;
+  --border:#222833; --border2:#2a3040;
+  --text:#c9d1de; --dim:#4e5b70; --mid:#7a8898;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --r:6px; --rl:10px;
+  --or:#7c68ee; --or-bg:rgba(124,104,238,.1); --or-border:rgba(124,104,238,.3);
+  --oa:#10a37f; --oa-bg:rgba(16,163,127,.1);  --oa-border:rgba(16,163,127,.3);
+  --an:#d97757; --an-bg:rgba(217,119,87,.1);  --an-border:rgba(217,119,87,.3);
+  --ac:var(--or); --abg:var(--or-bg);
+}
+body[data-p="openai"]    { --ac:var(--oa); --abg:var(--oa-bg); }
+body[data-p="anthropic"] { --ac:var(--an); --abg:var(--an-bg); }
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;line-height:1.55;overflow-x:hidden}
+.shell{display:flex;flex-direction:column;height:100vh}
+
+/* ── Header ── */
+.hdr{background:var(--bg2);border-bottom:1px solid var(--border);padding:10px 14px 8px;flex-shrink:0}
+.hdr-top{display:flex;align-items:center;justify-content:space-between}
+.logo{display:flex;align-items:center;gap:8px}
+.gem{width:22px;height:22px;border-radius:5px;background:var(--ac);display:flex;align-items:center;justify-content:center;transition:background .3s;flex-shrink:0}
+.gem svg{width:11px;height:11px;fill:#0c0e11}
+.logo-name{font-size:13px;font-weight:700;color:#dde3ed}
+.hdr-meta{margin-top:6px;display:flex;align-items:center;gap:5px;font-size:10px;color:var(--dim)}
+.doc-name{color:var(--mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+.dot{width:3px;height:3px;border-radius:50%;background:var(--border2)}
+.hdr-btns{display:flex;gap:5px}
+.ibtn{background:none;border:1px solid var(--border);color:var(--mid);border-radius:var(--r);width:26px;height:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;font-size:11px;font-family:var(--mono)}
+.ibtn:hover{border-color:var(--border2);color:var(--text);background:var(--bg3)}
+.ibtn.on{border-color:var(--ac);color:var(--ac);background:var(--abg)}
+
+/* ── Drawer ── */
+.drawer{background:var(--bg2);border-bottom:1px solid var(--border);overflow-y:auto;max-height:0;transition:max-height .35s cubic-bezier(.4,0,.2,1);flex-shrink:0}
+.drawer.open{max-height:560px}
+.di{padding:14px}
+.drawer-ttl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin-bottom:12px}
+
+/* Pills */
+.pills{display:flex;gap:6px;margin-bottom:14px}
+.pill{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);cursor:pointer;transition:all .2s;position:relative}
+.pill:hover{border-color:var(--border2)}
+.pill[data-p="openrouter"].sel{border-color:var(--or);background:var(--or-bg)}
+.pill[data-p="openai"].sel    {border-color:var(--oa);background:var(--oa-bg)}
+.pill[data-p="anthropic"].sel {border-color:var(--an);background:var(--an-bg)}
+.pill-icon{font-size:19px;line-height:1}
+.pill-name{font-size:9px;font-weight:700;letter-spacing:.04em;color:var(--mid)}
+.pill.sel .pill-name{color:var(--text)}
+.pdot{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;display:none}
+.pill[data-p="openrouter"] .pdot{background:var(--or)}
+.pill[data-p="openai"]     .pdot{background:var(--oa)}
+.pill[data-p="anthropic"]  .pdot{background:var(--an)}
+.pill.connected .pdot{display:block}
+
+/* Auth block */
+.ab{display:none}
+.ab.vis{display:block}
+
+/* Connected row */
+.conn{display:none;align-items:center;justify-content:space-between;background:var(--bg3);border:1px dashed;border-radius:var(--r);padding:10px 12px;margin-bottom:10px}
+.conn.vis{display:flex}
+.conn-txt{font-size:11px}
+.disc{background:none;border:1px solid var(--border);color:var(--dim);border-radius:var(--r);padding:4px 10px;cursor:pointer;font-size:10px;font-family:var(--mono);transition:all .15s;flex-shrink:0}
+.disc:hover{border-color:#f87171;color:#f87171}
+
+/* Section label */
+.slabel{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px;display:block}
+
+/* Web App URL field */
+.url-field{background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;margin-bottom:10px}
+.url-hint{font-size:10px;color:var(--mid);line-height:1.7;margin-bottom:8px}
+.url-hint strong{color:var(--text)}
+.url-hint code{background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:1px 5px;color:var(--or);font-size:10px}
+.url-row{display:flex;gap:6px}
+.url-status{font-size:10px;margin-top:6px;display:flex;align-items:center;gap:5px}
+.url-status.ok  {color:#4ade80}
+.url-status.bad {color:#f87171}
+.url-status.none{color:var(--dim)}
+
+/* Sign in button */
+.signin-btn{width:100%;padding:10px 14px;border-radius:var(--r);border:none;font-family:var(--mono);font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;transition:opacity .15s,transform .1s;letter-spacing:.02em;margin-bottom:8px}
+.signin-btn:active{transform:scale(.98)}
+.signin-btn:hover{opacity:.88}
+.signin-btn:disabled{opacity:.35;cursor:not-allowed;transform:none}
+.signin-btn.or{background:var(--or);color:#0c0e11}
+.signin-btn.oa{background:var(--oa);color:#0c0e11}
+.signin-btn.an{background:var(--an);color:#0c0e11}
+
+/* Waiting state */
+.waiting{display:none;align-items:center;gap:9px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px}
+.waiting.vis{display:flex}
+.wait-txt{font-size:11px;color:var(--mid);flex:1;line-height:1.6}
+.cancel{font-size:10px;color:var(--dim);cursor:pointer;text-decoration:underline;white-space:nowrap}
+.cancel:hover{color:var(--mid)}
+
+/* Paste key flow */
+.paste-hint{font-size:11px;color:var(--mid);margin-bottom:8px;line-height:1.75}
+.paste-hint a{font-weight:600;text-decoration:none}
+.paste-hint a:hover{text-decoration:underline}
+.paste-hint a.oa-link{color:var(--oa)}
+.paste-hint a.an-link{color:var(--an)}
+
+/* Inputs */
+input,select{background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-family:var(--mono);font-size:11px;padding:7px 10px;width:100%;outline:none;transition:border-color .15s;-webkit-appearance:none}
+input::placeholder{color:var(--dim)}
+input:focus,select:focus{border-color:var(--ac)}
+select{cursor:pointer}
+.irow{display:flex;gap:6px}
+.eye{background:var(--bg3);border:1px solid var(--border);color:var(--mid);border-radius:var(--r);padding:7px 9px;cursor:pointer;font-size:10px;white-space:nowrap;transition:all .15s;font-family:var(--mono);flex-shrink:0}
+.eye:hover{color:var(--text);border-color:var(--border2)}
+.field{margin-top:10px}
+.custom-model{display:none;margin-top:5px}
+
+/* Save settings button */
+.save-btn{background:var(--ac);color:#0c0e11;border:none;border-radius:var(--r);padding:8px 14px;font-family:var(--mono);font-size:11px;font-weight:700;cursor:pointer;width:100%;margin-top:12px;transition:opacity .15s;letter-spacing:.02em}
+.save-btn:hover{opacity:.85}
+
+/* ── Progress ── */
+.prog{height:2px;background:var(--border);flex-shrink:0;overflow:hidden}
+.prog-bar{height:100%;background:var(--ac);width:0;transition:background .3s;border-radius:1px}
+.prog-bar.run{width:35%;animation:sl 1.1s ease-in-out infinite}
+@keyframes sl{0%{transform:translateX(-200%)}100%{transform:translateX(1200%)}}
+
+/* ── Tabs ── */
+.tabs{display:flex;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+.tab{flex:1;padding:8px 0;text-align:center;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;background:none;border-top:none;border-left:none;border-right:none;font-family:var(--mono)}
+.tab:hover{color:var(--mid)}
+.tab.on{color:var(--ac);border-bottom-color:var(--ac)}
+.cbadge{font-size:9px;background:var(--border2);color:var(--mid);border-radius:3px;padding:1px 5px;margin-left:3px}
+.cbadge.has{background:rgba(124,104,238,.15);color:var(--or)}
+
+/* ── Main scroll ── */
+.scroll{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;padding:13px;display:flex;flex-direction:column;gap:11px}
+.scroll::-webkit-scrollbar{width:4px}
+.scroll::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+.panel{display:none;flex-direction:column;gap:11px}
+.panel.on{display:flex}
+
+/* ── Selection toggle ── */
+.sel-row{display:flex;align-items:center;gap:9px;padding:8px 11px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);cursor:pointer;transition:all .15s;user-select:none}
+.sel-row:hover{border-color:var(--border2)}
+.sel-row.on{border-color:var(--ac);background:var(--abg)}
+.tog{width:30px;height:16px;background:var(--border2);border-radius:8px;position:relative;transition:background .2s;flex-shrink:0}
+.sel-row.on .tog{background:var(--ac)}
+.tog::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;background:#fff;border-radius:50%;transition:transform .2s}
+.sel-row.on .tog::after{transform:translateX(14px)}
+.sel-txt{font-size:11px;color:var(--mid)}
+.sel-row.on .sel-txt{color:var(--ac)}
+.sel-hint{font-size:10px;color:var(--dim);margin-left:auto}
+
+/* ── Prompt ── */
+.pw{position:relative}
+textarea{background:var(--bg2);border:1px solid var(--border);border-radius:var(--rl);color:var(--text);font-family:var(--mono);font-size:12px;line-height:1.6;padding:11px 48px 11px 13px;width:100%;min-height:82px;max-height:200px;resize:vertical;outline:none;transition:border-color .15s}
+textarea::placeholder{color:var(--dim)}
+textarea:focus{border-color:var(--ac)}
+.run{position:absolute;bottom:9px;right:9px;width:30px;height:30px;background:var(--ac);border:none;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s,transform .1s,background .3s}
+.run:hover{opacity:.85}
+.run:active{transform:scale(.88)}
+.run svg{width:13px;height:13px;fill:#0c0e11}
+.run:disabled{background:var(--border2);cursor:not-allowed}
+.run:disabled svg{fill:var(--dim)}
+
+/* ── Quick chips ── */
+.ql{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.chip{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:6px 9px;font-size:10px;color:var(--mid);cursor:pointer;transition:all .15s;font-family:var(--mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip:hover{border-color:var(--border2);color:var(--text);background:var(--bg3)}
+
+/* ── Comments ── */
+.cmt-hdr{display:flex;align-items:center;justify-content:space-between}
+.sec-ttl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+.rfsh{background:none;border:1px solid var(--border);color:var(--dim);border-radius:var(--r);padding:4px 9px;font-size:10px;cursor:pointer;font-family:var(--mono);transition:all .15s}
+.rfsh:hover{border-color:var(--border2);color:var(--mid)}
+.cmt-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:9px 11px;margin-bottom:6px}
+.cmt-card:hover{border-color:var(--border2)}
+.cmt-author{font-size:10px;font-weight:700;color:var(--or)}
+.cmt-body{font-size:11px;color:var(--text);margin-top:4px;line-height:1.5}
+.cmt-quote{margin-top:6px;padding:4px 8px;background:var(--bg3);border-left:2px solid var(--border2);font-size:10px;color:var(--dim);font-style:italic;border-radius:0 3px 3px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{text-align:center;padding:26px 12px;color:var(--dim);font-size:11px;line-height:1.9}
+.empty .ico{font-size:24px;display:block;margin-bottom:7px}
+.proc-btn{background:var(--ac);color:#0c0e11;border:none;border-radius:var(--r);padding:9px;font-family:var(--mono);font-size:11px;font-weight:700;cursor:pointer;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;transition:opacity .15s,transform .1s,background .3s;margin-top:4px}
+.proc-btn:hover{opacity:.85}
+.proc-btn:disabled{background:var(--border2);color:var(--dim);cursor:not-allowed}
+.notice{background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-radius:var(--r);padding:8px 10px;font-size:10px;color:#f59e0b;line-height:1.7}
+
+/* ── Log ── */
+.log{background:var(--bg2);border-top:1px solid var(--border);max-height:115px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;flex-shrink:0}
+.log::-webkit-scrollbar{width:3px}
+.log::-webkit-scrollbar-thumb{background:var(--border2)}
+.log-hdr{display:flex;align-items:center;justify-content:space-between;padding:5px 12px 4px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg2)}
+.log-ttl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--dim)}
+.clr{background:none;border:none;font-size:9px;color:var(--dim);cursor:pointer;font-family:var(--mono);padding:0}
+.clr:hover{color:var(--mid)}
+.log-body{padding:4px 12px 7px}
+.le{display:flex;gap:7px;align-items:flex-start;padding:2.5px 0;border-bottom:1px solid rgba(255,255,255,.025);font-size:10px;line-height:1.5;animation:fi .2s ease}
+.le:last-child{border:none}
+@keyframes fi{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+.lt{color:var(--dim);flex-shrink:0;font-size:9px;padding-top:1px}
+.lm{color:var(--mid);flex:1}
+.le.ok  .lm{color:#4ade80}
+.le.err .lm{color:#f87171}
+.le.wrk .lm{color:#60a5fa}
+.le.wn  .lm{color:#f59e0b}
+
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--border2);border-top-color:var(--ac);border-radius:50%;animation:sp .7s linear infinite;transition:border-top-color .3s}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body data-p="openrouter">
+<div class="shell">
+
+<!-- ── Header ── -->
+<div class="hdr">
+  <div class="hdr-top">
+    <div class="logo">
+      <div class="gem" id="gem"><svg viewBox="0 0 12 12"><path d="M2 2h3v3H2zM7 2h3v3H7zM2 7h3v3H7z"/></svg></div>
+      <span class="logo-name">AI Doc Editor</span>
+    </div>
+    <div class="hdr-btns">
+      <button class="ibtn" id="settBtn" onclick="toggleDrawer()" title="Settings">⚙</button>
+      <button class="ibtn" onclick="loadSnap()" title="Refresh">↺</button>
+    </div>
+  </div>
+  <div class="hdr-meta">
+    <span class="doc-name" id="docName">Loading…</span>
+    <span class="dot"></span>
+    <span style="color:var(--dim)"><span id="wc" style="color:var(--mid)">—</span> words</span>
+    <span class="dot"></span>
+    <span style="color:var(--dim)"><span id="cc" style="color:var(--mid)">—</span> chars</span>
+  </div>
+</div>
+
+<!-- ── Settings drawer ── -->
+<div class="drawer" id="drawer">
+<div class="di">
+  <div class="drawer-ttl">AI Provider</div>
+
+  <!-- Provider pills -->
+  <div class="pills">
+    <div class="pill" data-p="openrouter" onclick="selectProv('openrouter')">
+      <div class="pdot"></div>
+      <span class="pill-icon">⌁</span>
+      <span class="pill-name">OpenRouter</span>
+    </div>
+    <div class="pill" data-p="openai" onclick="selectProv('openai')">
+      <div class="pdot"></div>
+      <span class="pill-icon">⬡</span>
+      <span class="pill-name">OpenAI</span>
+    </div>
+    <div class="pill" data-p="anthropic" onclick="selectProv('anthropic')">
+      <div class="pdot"></div>
+      <span class="pill-icon">◈</span>
+      <span class="pill-name">Claude</span>
+    </div>
+  </div>
+
+  <!-- ════ OpenRouter ════ -->
+  <div class="ab" id="ab-openrouter">
+
+    <!-- Connected -->
+    <div class="conn" id="or-conn" style="border-color:var(--or-border)">
+      <div class="conn-txt">
+        <span style="color:var(--or)">● </span>
+        <strong style="color:var(--or)">OpenRouter</strong>
+        <span style="color:var(--dim)"> connected</span>
+      </div>
+      <button class="disc" onclick="disconnect('openrouter')">Disconnect</button>
+    </div>
+
+    <!-- Setup (not connected) -->
+    <div id="or-setup">
+
+      <!-- Web App URL — always visible, user pastes /exec URL here -->
+      <div class="url-field">
+        <div class="url-hint">
+          <strong>Step 1 — Deploy as Web App (one time)</strong><br>
+          Apps Script → <strong>Deploy → New deployment</strong><br>
+          Type: <code>Web app</code> · Execute: <code>User accessing</code> · Access: <code>Anyone (Google)</code><br><br>
+          After deploying, <strong>copy the URL</strong> and paste it below:
+        </div>
+        <div class="url-row">
+          <input type="text" id="webAppUrl" placeholder="https://script.google.com/macros/s/…/exec"/>
+          <button class="eye" onclick="saveWebAppUrl()">Save</button>
+        </div>
+        <div class="url-status none" id="urlStatus">
+          <span>○</span><span id="urlStatusTxt"> No URL saved yet</span>
+        </div>
+      </div>
+
+      <!-- Sign in button -->
+      <div class="url-hint" style="margin-bottom:8px;font-size:10px;color:var(--mid)">
+        <strong style="color:var(--text)">Step 2 — Sign in</strong><br>
+        A popup will open to openrouter.ai. Sign in or create a free account.
+      </div>
+      <button class="signin-btn or" id="or-signin-btn" onclick="startOAuth()" disabled>
+        ⌁ &nbsp;Sign in with OpenRouter
+      </button>
+      <div class="waiting" id="or-waiting">
+        <span class="spin"></span>
+        <span class="wait-txt">Waiting for authorization in the popup…</span>
+        <span class="cancel" onclick="cancelOAuth()">Cancel</span>
+      </div>
+
+    </div><!-- #or-setup -->
+
+    <!-- Model (always visible) -->
+    <div class="field">
+      <span class="slabel">Model</span>
+      <select id="model-openrouter" onchange="onModelChange('openrouter')">
+        <optgroup label="── Anthropic ──">
+          <option value="anthropic/claude-opus-4-5">claude-opus-4-5</option>
+          <option value="anthropic/claude-sonnet-4-5" selected>claude-sonnet-4-5</option>
+          <option value="anthropic/claude-haiku-4-5">claude-haiku-4-5</option>
+        </optgroup>
+        <optgroup label="── OpenAI ──">
+          <option value="openai/gpt-4o">gpt-4o</option>
+          <option value="openai/gpt-4o-mini">gpt-4o-mini</option>
+          <option value="openai/o3-mini">o3-mini</option>
+        </optgroup>
+        <optgroup label="── Google ──">
+          <option value="google/gemini-2.0-flash-001">gemini-2.0-flash</option>
+          <option value="google/gemini-2.5-pro-preview-03-25">gemini-2.5-pro</option>
+        </optgroup>
+        <optgroup label="── Meta ──">
+          <option value="meta-llama/llama-3.3-70b-instruct">llama-3.3-70b</option>
+        </optgroup>
+        <optgroup label="── Free ──">
+          <option value="google/gemini-2.0-flash-exp:free">gemini-2.0-flash (free)</option>
+          <option value="meta-llama/llama-3.1-8b-instruct:free">llama-3.1-8b (free)</option>
+        </optgroup>
+        <option value="custom">Custom model slug…</option>
+      </select>
+      <input type="text" class="custom-model" id="or-custom" placeholder="e.g. deepseek/deepseek-r1"/>
+    </div>
+
+  </div><!-- ab-openrouter -->
+
+  <!-- ════ OpenAI ════ -->
+  <div class="ab" id="ab-openai">
+
+    <div class="conn" id="oa-conn" style="border-color:var(--oa-border)">
+      <div class="conn-txt">
+        <span style="color:var(--oa)">● </span>
+        <strong style="color:var(--oa)">OpenAI</strong>
+        <span style="color:var(--dim)"> connected</span>
+      </div>
+      <button class="disc" onclick="disconnect('openai')">Disconnect</button>
+    </div>
+
+    <div id="oa-setup">
+      <div class="paste-hint">
+        Get your key from <a class="oa-link" href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com/api-keys</a><br>
+        Create a key, copy it, paste below:
+      </div>
+      <div class="irow">
+        <input type="password" id="key-openai" placeholder="sk-…" autocomplete="off"/>
+        <button class="eye" onclick="toggleEye('openai')">show</button>
+      </div>
+      <button class="signin-btn oa" style="margin-top:8px" onclick="saveKey('openai')">
+        Connect OpenAI
+      </button>
+    </div>
+
+    <div class="field">
+      <span class="slabel">Model</span>
+      <select id="model-openai" onchange="onModelChange('openai')">
+        <option value="gpt-4o">gpt-4o</option>
+        <option value="gpt-4o-mini">gpt-4o-mini</option>
+        <option value="gpt-4-turbo">gpt-4-turbo</option>
+        <option value="gpt-4">gpt-4</option>
+        <option value="o1">o1</option>
+        <option value="o1-mini">o1-mini</option>
+        <option value="o3-mini">o3-mini</option>
+      </select>
+    </div>
+
+  </div><!-- ab-openai -->
+
+  <!-- ════ Anthropic ════ -->
+  <div class="ab" id="ab-anthropic">
+
+    <div class="conn" id="an-conn" style="border-color:var(--an-border)">
+      <div class="conn-txt">
+        <span style="color:var(--an)">● </span>
+        <strong style="color:var(--an)">Anthropic</strong>
+        <span style="color:var(--dim)"> connected</span>
+      </div>
+      <button class="disc" onclick="disconnect('anthropic')">Disconnect</button>
+    </div>
+
+    <div id="an-setup">
+      <div class="paste-hint">
+        Get your key from <a class="an-link" href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a><br>
+        Create a key, copy it, paste below:
+      </div>
+      <div class="irow">
+        <input type="password" id="key-anthropic" placeholder="sk-ant-…" autocomplete="off"/>
+        <button class="eye" onclick="toggleEye('anthropic')">show</button>
+      </div>
+      <button class="signin-btn an" style="margin-top:8px" onclick="saveKey('anthropic')">
+        Connect Anthropic
+      </button>
+    </div>
+
+    <div class="field">
+      <span class="slabel">Model</span>
+      <select id="model-anthropic" onchange="onModelChange('anthropic')">
+        <option value="claude-opus-4-5">claude-opus-4-5</option>
+        <option value="claude-sonnet-4-6" selected>claude-sonnet-4-6 (latest)</option>
+        <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+        <option value="claude-haiku-4-5">claude-haiku-4-5</option>
+        <option value="claude-3-5-sonnet-20241022">claude-3-5-sonnet</option>
+        <option value="claude-3-5-haiku-20241022">claude-3-5-haiku</option>
+      </select>
+    </div>
+
+  </div><!-- ab-anthropic -->
+
+</div><!-- .di -->
+</div><!-- .drawer -->
+
+<!-- Progress bar -->
+<div class="prog"><div class="prog-bar" id="progBar"></div></div>
+
+<!-- Tabs -->
+<div class="tabs">
+  <button class="tab on" id="tab-p" onclick="switchTab('p')">Prompt</button>
+  <button class="tab" id="tab-c" onclick="switchTab('c')">
+    Comments <span class="cbadge" id="cbadge">—</span>
+  </button>
+</div>
+
+<!-- Main scroll -->
+<div class="scroll">
+
+  <!-- Prompt panel -->
+  <div class="panel on" id="panel-p">
+    <div class="sel-row" id="selRow" onclick="toggleSel()">
+      <div class="tog"></div>
+      <span class="sel-txt">Edit selection only</span>
+      <span class="sel-hint" id="selHint">full doc</span>
+    </div>
+    <div class="pw">
+      <textarea id="promptTa" rows="4"
+        placeholder="Describe the edit you want…&#10;&#10;e.g. Fix grammar and make this more formal"
+        onkeydown="onKey(event)"></textarea>
+      <button class="run" id="runBtn" onclick="runPrompt()" title="Ctrl+Enter">
+        <svg viewBox="0 0 12 12"><path d="M1 1l10 5-10 5V7.5l7-1.5-7-1.5z"/></svg>
+      </button>
+    </div>
+    <div>
+      <div class="ql">Quick edits</div>
+      <div class="chips">
+        <button class="chip" onclick="q('Fix all grammar and spelling errors')">✓ Fix grammar</button>
+        <button class="chip" onclick="q('Make the tone more professional and formal')">👔 Formalize</button>
+        <button class="chip" onclick="q('Make this more concise without losing key points')">✂ Concise</button>
+        <button class="chip" onclick="q('Expand with more detail and examples')">+ Expand</button>
+        <button class="chip" onclick="q('Rewrite to be clearer and easier to understand')">◎ Clarify</button>
+        <button class="chip" onclick="q('Improve flow and transitions between paragraphs')">~ Flow</button>
+        <button class="chip" onclick="q('Make this more persuasive and compelling')">↑ Persuade</button>
+        <button class="chip" onclick="q('Simplify language for a general audience')">◷ Simplify</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comments panel -->
+  <div class="panel" id="panel-c">
+    <div class="cmt-hdr">
+      <span class="sec-ttl">Unresolved Comments</span>
+      <button class="rfsh" onclick="loadComments()">↺ refresh</button>
+    </div>
+    <div id="driveNotice" class="notice" style="display:none">
+      ⚠ Enable <strong>Drive API v2</strong> in Apps Script Services to read comments.
+    </div>
+    <div id="cmtList"></div>
+    <button class="proc-btn" id="procBtn" onclick="runComments()" disabled>
+      <span id="procSpin"></span>
+      <span id="procTxt">Process All Comments with AI</span>
+    </button>
+  </div>
+
+</div><!-- .scroll -->
+
+<!-- Log -->
+<div class="log" id="logWrap">
+  <div class="log-hdr">
+    <span class="log-ttl">Activity</span>
+    <button class="clr" onclick="clearLog()">clear</button>
+  </div>
+  <div class="log-body" id="logBody"></div>
+</div>
+
+</div><!-- .shell -->
+
+<script>
+// ─── State ────────────────────────────────────────────────
+var S = {
+  prov:      'openrouter',
+  useSel:    false,
+  drawerOpen:false,
+  busy:      false,
+  connected: { openrouter:false, openai:false, anthropic:false },
+  webAppUrl: '',
+  comments:  [],
+  pollTimer: null
+};
+
+var META = {
+  openrouter:{ label:'OpenRouter', c:'#7c68ee' },
+  openai:    { label:'OpenAI',     c:'#10a37f' },
+  anthropic: { label:'Anthropic',  c:'#d97757' }
+};
+
+// ─── Boot ─────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+  loadSnap();
+  loadSettings();
+  log('wrk','◆','AI Doc Editor ready');
+});
+
+function loadSnap() {
+  google.script.run
+    .withSuccessHandler(function(d) {
+      document.getElementById('docName').textContent = d.title || 'Untitled';
+      document.getElementById('wc').textContent = d.words.toLocaleString();
+      document.getElementById('cc').textContent = d.chars.toLocaleString();
+    })
+    .withFailureHandler(function(){})
+    .getDocumentSnapshot();
+}
+
+function loadSettings() {
+  google.script.run
+    .withSuccessHandler(function(s) {
+      S.connected.openrouter = s.hasOpenrouter;
+      S.connected.openai     = s.hasOpenai;
+      S.connected.anthropic  = s.hasAnthropic;
+      S.webAppUrl            = s.webAppUrl || '';
+
+      if (s.modelOpenrouter) {
+        var sel = document.getElementById('model-openrouter');
+        if (sel) sel.value = s.modelOpenrouter;
+      }
+      if (s.modelOpenai) {
+        var sel2 = document.getElementById('model-openai');
+        if (sel2) sel2.value = s.modelOpenai;
+      }
+      if (s.modelAnthropic) {
+        var sel3 = document.getElementById('model-anthropic');
+        if (sel3) sel3.value = s.modelAnthropic;
+      }
+
+      // Restore saved Web App URL into the input
+      if (s.webAppUrl) {
+        document.getElementById('webAppUrl').value = s.webAppUrl;
+        setUrlStatus(true, s.webAppUrl);
+      }
+
+      selectProv(s.provider || 'openrouter');
+      refreshAllConnected();
+    })
+    .withFailureHandler(function(){})
+    .getSettings();
+}
+
+// ─── Provider selection ───────────────────────────────────
+function selectProv(p) {
+  S.prov = p;
+  document.body.dataset.p = p;
+
+  document.querySelectorAll('.pill').forEach(function(el) {
+    el.classList.toggle('sel', el.dataset.p === p);
+  });
+  ['openrouter','openai','anthropic'].forEach(function(id) {
+    document.getElementById('ab-' + id).classList.toggle('vis', id === p);
+  });
+
+  // Persist
+  google.script.run
+    .withFailureHandler(function(){})
+    .saveSettings({ provider: p });
+
+  recolorTabs();
+}
+
+function recolorTabs() {
+  document.querySelectorAll('.tab.on').forEach(function(t) {
+    t.style.color = 'var(--ac)';
+    t.style.borderBottomColor = 'var(--ac)';
+  });
+}
+
+// ─── Connected UI ─────────────────────────────────────────
+function refreshAllConnected() {
+  ['openrouter','openai','anthropic'].forEach(function(p) {
+    var ok = S.connected[p];
+    // Show/hide connected badge
+    var prefix = p === 'openrouter' ? 'or' : (p === 'openai' ? 'oa' : 'an');
+    var connEl = document.getElementById(prefix + '-conn');
+    if (connEl) connEl.classList.toggle('vis', ok);
+    var setupEl = document.getElementById(prefix + '-setup');
+    if (setupEl) setupEl.style.display = ok ? 'none' : 'block';
+    // Pill dot
+    var pill = document.querySelector('.pill[data-p="' + p + '"]');
+    if (pill) pill.classList.toggle('connected', ok);
+  });
+}
+
+// ─── Web App URL save ─────────────────────────────────────
+function saveWebAppUrl() {
+  var url = document.getElementById('webAppUrl').value.trim();
+  if (!url) { setUrlStatus(false, 'Enter a URL first'); return; }
+  if (url.indexOf('/exec') === -1) {
+    setUrlStatus(false, 'URL must end with /exec');
+    log('wn','!','Web App URL must end with /exec');
+    return;
+  }
+  S.webAppUrl = url;
+  google.script.run
+    .withSuccessHandler(function() {
+      setUrlStatus(true, url);
+      document.getElementById('or-signin-btn').disabled = false;
+      log('ok','✓','Web App URL saved');
+    })
+    .withFailureHandler(function(e) { log('err','✗', e.message); })
+    .saveSettings({ webAppUrl: url });
+}
+
+function setUrlStatus(ok, urlOrMsg) {
+  var el  = document.getElementById('urlStatus');
+  var txt = document.getElementById('urlStatusTxt');
+  el.className = 'url-status ' + (ok ? 'ok' : 'bad');
+  var short = ok && urlOrMsg.length > 48 ? '…' + urlOrMsg.slice(-38) : urlOrMsg;
+  txt.textContent = ok ? ' ' + short : ' ' + urlOrMsg;
+  document.getElementById('or-signin-btn').disabled = !ok;
+}
+
+// ─── OpenRouter OAuth ─────────────────────────────────────
+var CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+function genVerifier(n) {
+  var a = new Uint8Array(n || 64);
+  crypto.getRandomValues(a);
+  return Array.from(a).map(function(b){ return CHARS[b % CHARS.length]; }).join('');
+}
+
+function startOAuth() {
+  if (!S.webAppUrl) { log('wn','!','Save your Web App URL first'); return; }
+
+  var verifier = genVerifier(64);
+
+  google.script.run
+    .withSuccessHandler(function() {
+      // Build the OpenRouter auth URL using the saved callback URL
+      var authUrl = 'https://openrouter.ai/auth' +
+        '?callback_url=' + encodeURIComponent(S.webAppUrl) +
+        '&code_challenge=' + encodeURIComponent(verifier) +
+        '&code_challenge_method=plain';
+
+      window.open(authUrl, '_blank', 'width=520,height=720,left=200,top=100');
+
+      document.getElementById('or-waiting').classList.add('vis');
+      document.getElementById('or-signin-btn').style.display = 'none';
+      startPolling();
+      log('wrk','⌁','Waiting for OpenRouter authorization…');
+    })
+    .withFailureHandler(function(e) { log('err','✗', e.message); })
+    .saveOAuthVerifier(verifier);
+}
+
+function cancelOAuth() {
+  stopPolling();
+  document.getElementById('or-waiting').classList.remove('vis');
+  document.getElementById('or-signin-btn').style.display = '';
+  log('wn','○','Authorization cancelled');
+}
+
+function startPolling() {
+  stopPolling();
+  S.pollTimer = setInterval(function() {
+    google.script.run
+      .withSuccessHandler(function(r) {
+        if (r.status === 'connected') {
+          stopPolling();
+          S.connected.openrouter = true;
+          refreshAllConnected();
+          document.getElementById('or-waiting').classList.remove('vis');
+          document.getElementById('or-signin-btn').style.display = '';
+          log('ok','✓','Connected to OpenRouter ✓');
+          if (S.drawerOpen) toggleDrawer();
+        } else if (r.status === 'error') {
+          stopPolling();
+          document.getElementById('or-waiting').classList.remove('vis');
+          document.getElementById('or-signin-btn').style.display = '';
+          log('err','✗', r.message || 'Connection failed — please try again');
+        }
+        // status === 'waiting' → keep polling
+      })
+      .withFailureHandler(function(e){
+        stopPolling();
+        document.getElementById('or-waiting').classList.remove('vis');
+        document.getElementById('or-signin-btn').style.display = '';
+        log('err','✗', e.message || 'Polling error');
+      })
+      .pollAndExchange();
+  }, 2500);
+
+  setTimeout(function() {
+    if (S.pollTimer) {
+      stopPolling();
+      document.getElementById('or-waiting').classList.remove('vis');
+      document.getElementById('or-signin-btn').style.display = '';
+      log('wn','!','Authorization timed out — please try again');
+    }
+  }, 5 * 60 * 1000);
+}
+
+function stopPolling() {
+  if (S.pollTimer) { clearInterval(S.pollTimer); S.pollTimer = null; }
+}
+
+// ─── OpenAI / Anthropic key ───────────────────────────────
+function saveKey(p) {
+  var inp = document.getElementById('key-' + p);
+  if (!inp || !inp.value.trim()) { log('wn','!','Paste your API key first'); return; }
+  var payload = { provider: p };
+  if (p === 'openai')    payload.openaiKey    = inp.value.trim();
+  if (p === 'anthropic') payload.anthropicKey = inp.value.trim();
+  google.script.run
+    .withSuccessHandler(function() {
+      S.connected[p] = true;
+      inp.value = '';
+      refreshAllConnected();
+      log('ok','✓', META[p].label + ' connected');
+    })
+    .withFailureHandler(function(e) { log('err','✗', e.message); })
+    .saveSettings(payload);
+}
+
+function toggleEye(p) {
+  var inp = document.getElementById('key-' + p);
+  if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+function disconnect(p) {
+  google.script.run
+    .withSuccessHandler(function() {
+      S.connected[p] = false;
+      refreshAllConnected();
+      log('wn','○', META[p].label + ' disconnected');
+    })
+    .withFailureHandler(function(e) { log('err','✗', e.message); })
+    .disconnectProvider(p);
+}
+
+// ─── Model change ─────────────────────────────────────────
+function onModelChange(p) {
+  var val = document.getElementById('model-' + p).value;
+  if (p === 'openrouter') {
+    document.getElementById('or-custom').style.display = val === 'custom' ? 'block' : 'none';
+    if (val === 'custom') return;
+  }
+  google.script.run
+    .withFailureHandler(function(){})
+    .saveSettings({ provider: p, model: val });
+}
+
+// ─── Drawer ───────────────────────────────────────────────
+function toggleDrawer() {
+  S.drawerOpen = !S.drawerOpen;
+  document.getElementById('drawer').classList.toggle('open', S.drawerOpen);
+  document.getElementById('settBtn').classList.toggle('on', S.drawerOpen);
+}
+
+// ─── Tabs ─────────────────────────────────────────────────
+function switchTab(t) {
+  ['p','c'].forEach(function(id) {
+    document.getElementById('tab-' + id).classList.toggle('on', id === t);
+    document.getElementById('panel-' + id).classList.toggle('on', id === t);
+  });
+  recolorTabs();
+  if (t === 'c' && !S.comments.length) loadComments();
+}
+
+// ─── Selection toggle ─────────────────────────────────────
+function toggleSel() {
+  S.useSel = !S.useSel;
+  document.getElementById('selRow').classList.toggle('on', S.useSel);
+  document.getElementById('selHint').textContent = S.useSel ? 'selection active' : 'full doc';
+  log('wrk', S.useSel ? '⊡' : '⊞', S.useSel ? 'Selection mode — highlight text in doc first' : 'Full document mode');
+}
+
+// ─── Quick prompts ────────────────────────────────────────
+function q(txt) { document.getElementById('promptTa').value = txt; document.getElementById('promptTa').focus(); }
+function onKey(e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runPrompt(); } }
+
+// ─── Run prompt ───────────────────────────────────────────
+function runPrompt() {
+  if (S.busy) return;
+  var prompt = document.getElementById('promptTa').value.trim();
+  if (!prompt) { log('wn','!','Enter a prompt first'); return; }
+  if (!S.connected[S.prov]) {
+    log('wn','!','Connect ' + META[S.prov].label + ' first — open ⚙ Settings');
+    if (!S.drawerOpen) toggleDrawer();
+    return;
+  }
+  setBusy(true);
+  log('wrk','▶','Editing ' + (S.useSel ? 'selection' : 'full document') + '…');
+  google.script.run
+    .withSuccessHandler(function(r) { setBusy(false); log('ok','✓',r.message); loadSnap(); })
+    .withFailureHandler(function(e) { setBusy(false); log('err','✗',e.message); })
+    .processWithAI({ prompt: prompt, useSelection: S.useSel });
+}
+
+// ─── Comments ─────────────────────────────────────────────
+function loadComments() {
+  document.getElementById('cmtList').innerHTML = '<div style="color:var(--dim);padding:10px 0;font-size:11px">Loading…</div>';
+  google.script.run
+    .withSuccessHandler(function(c) { S.comments = c||[]; renderComments(false); })
+    .withFailureHandler(function()  { S.comments=[];     renderComments(true); })
+    .getUnresolvedComments();
+}
+
+function renderComments(err) {
+  var list  = document.getElementById('cmtList');
+  var btn   = document.getElementById('procBtn');
+  var badge = document.getElementById('cbadge');
+  document.getElementById('driveNotice').style.display = err ? 'block' : 'none';
+  badge.textContent = err ? '!' : (S.comments.length||'0');
+  badge.className   = 'cbadge' + (S.comments.length ? ' has' : '');
+  if (err || !S.comments.length) {
+    list.innerHTML = '<div class="empty"><span class="ico">✓</span>No unresolved comments</div>';
+    btn.disabled = true; return;
+  }
+  btn.disabled = false;
+  list.innerHTML = S.comments.map(function(c) {
+    return '<div class="cmt-card">' +
+      '<div class="cmt-author">' + esc(c.author) + '</div>' +
+      '<div class="cmt-body">'   + esc(c.content) + '</div>' +
+      (c.quotedText ? '<div class="cmt-quote">"' + esc(c.quotedText.slice(0,80)) + (c.quotedText.length>80?'…':'') + '"</div>' : '') +
+      '</div>';
+  }).join('');
+}
+
+function runComments() {
+  if (S.busy || !S.comments.length) return;
+  if (!S.connected[S.prov]) { log('wn','!','Connect a provider first'); if(!S.drawerOpen) toggleDrawer(); return; }
+  setBusy(true);
+  document.getElementById('procTxt').textContent = 'Processing…';
+  document.getElementById('procSpin').innerHTML  = '<span class="spin"></span>';
+  document.getElementById('procBtn').disabled    = true;
+  log('wrk','▶','Processing ' + S.comments.length + ' comment(s)…');
+  google.script.run
+    .withSuccessHandler(function(r) {
+      setBusy(false);
+      document.getElementById('procTxt').textContent = 'Process All Comments with AI';
+      document.getElementById('procSpin').innerHTML  = '';
+      log('ok','✓',r.message); loadSnap(); loadComments();
+    })
+    .withFailureHandler(function(e) {
+      setBusy(false);
+      document.getElementById('procTxt').textContent = 'Process All Comments with AI';
+      document.getElementById('procSpin').innerHTML  = '';
+      document.getElementById('procBtn').disabled    = false;
+      log('err','✗',e.message);
+    })
+    .processComments();
+}
+
+// ─── Helpers ──────────────────────────────────────────────
+function setBusy(b) {
+  S.busy = b;
+  document.getElementById('runBtn').disabled   = b;
+  document.getElementById('progBar').className = 'prog-bar' + (b ? ' run' : '');
+  if (!b) document.getElementById('progBar').style.width = '0';
+}
+
+function esc(s) {
+  return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function log(type, icon, msg) {
+  var body = document.getElementById('logBody');
+  var t    = new Date();
+  var ts   = [t.getHours(),t.getMinutes(),t.getSeconds()].map(function(n){return String(n).padStart(2,'0')}).join(':');
+  var el   = document.createElement('div');
+  el.className = 'le ' + type;
+  el.innerHTML = '<span class="lt">'+ts+'</span><span style="flex-shrink:0">'+icon+'</span><span class="lm">'+esc(msg)+'</span>';
+  body.appendChild(el);
+  var w = document.getElementById('logWrap');
+  w.scrollTop = w.scrollHeight;
+  var all = body.querySelectorAll('.le');
+  if (all.length > 60) body.removeChild(all[0]);
+}
+
+function clearLog() { document.getElementById('logBody').innerHTML = ''; }
+</script>
+</body>
+</html>

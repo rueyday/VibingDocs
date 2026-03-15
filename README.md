@@ -1,96 +1,144 @@
-# VidingDocs
+# AI Doc Editor
 
-A Chrome extension that acts like a Cline-style AI agent for Google Docs.
+A Cline-inspired AI sidebar for Google Docs. Edit documents in-place with natural language — powered by your own provider account.
 
-## Features
+**OpenRouter** → one-click OAuth (no key pasting)  
+**OpenAI / Anthropic** → auto-opens key page, paste once, done
 
-- Read Google Docs content
-- Rewrite selected text using AI
-- Chat interface for commands
-- Support for multiple LLM providers (OpenAI, Anthropic, OpenRouter)
-- User-provided API keys
+---
 
-## Project Structure
+## Provider Login
+
+### OpenRouter (one-click OAuth)
+1. Open the sidebar → ⚙ Settings → click **OpenRouter**
+2. Click **Sign in with OpenRouter**
+3. A popup opens to openrouter.ai — authorize the app
+4. The popup closes, the sidebar shows "connected" automatically
+
+> Requires the script to be deployed as a **Web App** (see below). Without that, it falls back to a manual paste flow.
+
+### OpenAI
+1. Click **Get API key from OpenAI**
+2. A tab opens to `platform.openai.com/api-keys`
+3. Create a key, copy it, paste into the input → **Connect**
+
+### Anthropic
+1. Click **Get API key from Anthropic**
+2. A tab opens to `console.anthropic.com/settings/keys`
+3. Create a key, copy it, paste into the input → **Connect**
+
+All keys are stored in `PropertiesService.getUserProperties()` — server-side, per-user, never logged.
+
+---
+
+## Setup
+
+### 1. Create the Apps Script project
+1. Open your Google Doc → **Extensions → Apps Script**
+2. Paste `Code.gs` into the code editor
+3. **+ → HTML file**, name it `Sidebar` (exactly), paste `Sidebar.html`
+4. **Project Settings** → enable **Show appsscript.json** → paste the manifest
+5. **Services (+)** → add **Drive API v2** (for the Comments tab)
+6. **Save** → **Run → onOpen** → approve permissions
+
+### 2. Deploy as Web App (required for OpenRouter one-click OAuth)
+1. In Apps Script: **Deploy → New deployment**
+2. Type: **Web app**
+3. Execute as: **User accessing the web app**
+4. Who has access: **Anyone with a Google account**
+5. Click **Deploy** → copy the Web App URL
+6. You're done — the sidebar will detect the URL automatically
+
+---
+
+## GitHub + clasp Sync
+
+[clasp](https://github.com/google/clasp) syncs this folder ↔ Apps Script so you can version-control everything in git.
+
+### Install & login
+```bash
+npm install -g @google/clasp
+clasp login
+```
+
+### Link to your script
+Get your **Script ID** from Apps Script → Project Settings.
+
+Edit `.clasp.json`:
+```json
+{
+  "scriptId": "YOUR_ACTUAL_SCRIPT_ID",
+  "rootDir": ".",
+  "fileExtension": "js"
+}
+```
+
+### Push to Apps Script
+```bash
+clasp push
+```
+
+### Track with GitHub
+```bash
+git init
+git add .
+git commit -m "feat: initial AI doc editor"
+git remote add origin https://github.com/you/ai-doc-editor.git
+git push -u origin main
+```
+
+### Daily workflow
+```bash
+# Edit files locally
+git add . && git commit -m "fix: improve prompt"
+clasp push     # → Apps Script
+git push       # → GitHub
+```
+
+| Command | What it does |
+|---|---|
+| `clasp push` | Upload local → Apps Script |
+| `clasp pull` | Download Apps Script → local |
+| `clasp open` | Open editor in browser |
+| `clasp logs` | Tail execution logs |
+| `clasp deploy` | Create a new deployment |
+
+---
+
+## How OpenRouter OAuth Works
 
 ```
-docagent/
-  extension/
-    manifest.json
-    content.ts          # Content script for Google Docs
-    background.ts       # Background service worker
-    sidebar.html        # Side panel HTML
-    sidebar.js          # Side panel script
-    styles.css          # Styles
-  backend/
-    main.py             # FastAPI server
-    agent.py            # Agent logic
-    tools/
-      read_doc.py       # Read document tool
-      rewrite_text.py   # Rewrite text tool
-      apply_patch.py    # Apply changes tool
+Sidebar                  Apps Script (doGet)         OpenRouter
+   │                            │                         │
+   ├─ generate verifier ───────►│ storeOAuthVerifier()    │
+   │                            │                         │
+   ├─ open popup ──────────────────────────────────────►  │
+   │                            │                 user authorizes
+   │                            │◄── ?code=XXX ──────────►│
+   │                            │                         │
+   │                            ├─ POST /auth/keys ──────►│
+   │                            │◄── { key } ─────────────│
+   │                            │                         │
+   │◄── pollOpenRouterAuth() ───┤ connected: true         │
+   │                            │                         │
+   └─ show "connected" ─────────┘
 ```
 
-## Setup Instructions
+---
 
-### Prerequisites
+## Files
 
-- Python 3.8+
-- Node.js (for building extension if needed)
-- Chrome browser
+```
+ai-doc-editor/
+├── Code.gs           # Backend: AI routing, doGet OAuth callback, doc editing
+├── Sidebar.html      # UI: provider picker, OAuth flow, prompt, comments
+├── appsscript.json   # Manifest: scopes, web app config, Drive API
+├── .clasp.json       # clasp: link to your Script ID
+├── .gitignore
+└── README.md
+```
 
-### Backend Setup
+---
 
-1. Navigate to the backend directory:
-   ```bash
-   cd docagent/backend
-   ```
-
-2. Install dependencies:
-   ```bash
-   pip install fastapi uvicorn pydantic requests
-   ```
-
-3. Run the backend server:
-   ```bash
-   python main.py
-   ```
-   The server will start on http://localhost:8000
-
-### Extension Setup
-
-1. Open Chrome and go to `chrome://extensions/`
-
-2. Enable "Developer mode" (toggle in top right)
-
-3. Click "Load unpacked" and select the `docagent/extension` folder
-
-4. The extension should now be loaded
-
-### Usage
-
-1. Open a Google Docs document
-
-2. Click the DocAgent extension icon to open the side panel
-
-3. Use the buttons to get selected text or document text
-
-4. Enter commands in the input field
-
-5. Set your API key via the backend endpoint (POST /set_api_key)
-
-## Development
-
-- Extension files are in TypeScript/JS, backend in Python
-- For production, build the extension with webpack for React support
-- Add proper Google Docs API integration for full functionality
-
-## API Endpoints
-
-- `POST /rewrite` - Rewrite text
-- `POST /set_api_key` - Set API key
-- `GET /health` - Health check
-
-## Security
-
-- API keys are stored in memory (for demo). Use secure storage in production.
-- CORS is not configured; add for web access.
+## License
+MIT
